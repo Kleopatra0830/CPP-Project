@@ -1,0 +1,45 @@
+# Build outputs — do not commit
+build/
+lob/build/
+lob/build_cmake/
+lob/build_server/
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.exe
+*.out
+# Executables (in case they sit next to source)
+/main
+/lob_cli
+/lob_test
+/lob_server
+lob/lob_cli
+lob/lob_test
+lob/lob_server
+
+# CMake generated (usually inside build dirs; keep for safety)
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile.cmake
+*.cmake
+!CMakeLists.txt
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# IDE (optional: remove these lines if you want to share .vscode/.idea)
+.idea/
+*.iml
+.vscode/
+
+# Optional: local / env (if you add later)
+.env
+.env.local
+*.local

@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LOB — Limit Order Book</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --dim: #8b949e;
+      --bid: #3fb950;
+      --ask: #f85149;
+      --mid: #58a6ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'SF Mono', 'Consolas', monospace;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 1rem;
+      font-size: 14px;
+    }
+    h1 { font-size: 1.25rem; margin: 0 0 0.5rem; color: var(--dim); }
+    .row { display: flex; gap: 1rem; flex-wrap: wrap; }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+      min-width: 280px;
+    }
+    .panel h2 { font-size: 0.85rem; margin: 0 0 0.5rem; color: var(--dim); text-transform: uppercase; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: right; padding: 0.25rem 0.5rem; }
+    th { color: var(--dim); font-weight: 600; }
+    .bid-price { color: var(--bid); }
+    .ask-price { color: var(--ask); }
+    .spread-mid { margin: 0.5rem 0; font-size: 0.9rem; }
+    .spread-mid span { margin-right: 1rem; }
+    form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; margin-top: 0.5rem; }
+    label { display: flex; flex-direction: column; gap: 0.25rem; color: var(--dim); font-size: 0.75rem; }
+    input, select, button {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.4rem 0.6rem;
+      border-radius: 4px;
+      font: inherit;
+    }
+    button { cursor: pointer; }
+    button.primary { background: var(--mid); color: var(--bg); border-color: var(--mid); }
+    button.danger { background: var(--ask); color: #fff; border-color: var(--ask); }
+    .msg { margin-top: 0.5rem; font-size: 0.8rem; color: var(--dim); }
+    .msg.err { color: var(--ask); }
+    .msg.ok { color: var(--bid); }
+    .pnl { color: var(--bid); }
+    .pnl.negative { color: var(--ask); }
+    #openOrders tbody tr, #trades tbody tr { font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <h1>Limit Order Book</h1>
+  <p style="color: var(--dim); margin: 0 0 1rem;">C++ backend + web frontend. Submit orders, cancel, view L2, trades, position & P&L.</p>
+
+  <div class="row">
+    <div class="panel">
+      <h2>L2 Book</h2>
+      <div class="spread-mid">
+        <span>Spread: <strong id="spread">—</strong></span>
+        <span>Mid: <strong id="mid">—</strong></span>
+      </div>
+      <table>
+        <thead><tr><th>Price</th><th>Qty</th></tr></thead>
+        <tbody id="bids"></tbody>
+      </table>
+      <table>
+        <thead><tr><th>Price</th><th>Qty</th></tr></thead>
+        <tbody id="asks"></tbody>
+      </table>
+      <button type="button" id="refresh">Refresh</button>
+    </div>
+
+    <div class="panel">
+      <h2>New Order</h2>
+      <form id="orderForm">
+        <label>Side
+          <select name="side" id="side">
+            <option value="Buy">Buy</option>
+            <option value="Sell">Sell</option>
+          </select>
+        </label>
+        <label>Type
+          <select name="type" id="type">
+            <option value="Limit">Limit</option>
+            <option value="Market">Market</option>
+          </select>
+        </label>
+        <label>Price <input type="number" name="price" id="price" value="100" min="1" placeholder="limit only"></label>
+        <label>Qty <input type="number" name="qty" id="qty" value="10" min="1" required></label>
+        <button type="submit" class="primary">Submit</button>
+      </form>
+      <div id="orderMsg" class="msg"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Cancel Order</h2>
+      <form id="cancelForm">
+        <label>Order ID <input type="number" name="id" id="cancelId" min="1" placeholder="e.g. 1"></label>
+        <button type="submit" class="danger">Cancel</button>
+      </form>
+      <div id="cancelMsg" class="msg"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Position & P&L</h2>
+      <div class="spread-mid">
+        <span>Qty: <strong id="posQty">0</strong></span>
+        <span>Avg cost: <strong id="posAvgCost">—</strong></span>
+        <span>Realized P&L: <strong id="posPnl" class="pnl">0</strong></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="panel" style="min-width: 320px;">
+      <h2>Open Orders</h2>
+      <table>
+        <thead><tr><th>Id</th><th>Side</th><th>Price</th><th>Qty</th><th>Filled</th><th>Status</th></tr></thead>
+        <tbody id="openOrders"></tbody>
+      </table>
+    </div>
+    <div class="panel" style="min-width: 360px;">
+      <h2>Trade History</h2>
+      <table>
+        <thead><tr><th>#</th><th>Side</th><th>Price</th><th>Qty</th><th>Taker</th><th>Maker</th></tr></thead>
+        <tbody id="trades"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const API = '';  // same origin when served by C++ server
+
+    async function api(path) {
+      const r = await fetch(API + path);
+      if (!r.ok) throw new Error(r.statusText);
+      return r.json();
+    }
+
+    async function post(path, body) {
+      const r = await fetch(API + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      if (!r.ok) throw new Error(r.statusText);
+      return r.json();
+    }
+
+    function renderBook(data) {
+      const bids = document.getElementById('bids');
+      const asks = document.getElementById('asks');
+      bids.innerHTML = (data.bids || []).map(l => 
+        `<tr><td class="bid-price">${l.price}</td><td>${l.qty}</td></tr>`
+      ).join('') || '<tr><td colspan="2">—</td></tr>';
+      asks.innerHTML = (data.asks || []).map(l => 
+        `<tr><td class="ask-price">${l.price}</td><td>${l.qty}</td></tr>`
+      ).join('') || '<tr><td colspan="2">—</td></tr>';
+    }
+
+    function renderPosition(pos) {
+      document.getElementById('posQty').textContent = pos.qty || 0;
+      document.getElementById('posAvgCost').textContent = (pos.qty && pos.avg_cost != null) ? pos.avg_cost : '—';
+      const pnlEl = document.getElementById('posPnl');
+      pnlEl.textContent = pos.realized_pnl != null ? pos.realized_pnl : 0;
+      pnlEl.classList.toggle('negative', (pos.realized_pnl || 0) < 0);
+    }
+
+    function renderOpenOrders(orders) {
+      const tbody = document.getElementById('openOrders');
+      tbody.innerHTML = (orders.orders || []).map(o =>
+        `<tr><td>${o.id}</td><td>${o.side}</td><td>${o.price}</td><td>${o.qty}</td><td>${o.filled_qty}</td><td>${o.status}</td></tr>`
+      ).join('') || '<tr><td colspan="6">—</td></tr>';
+    }
+
+    function renderTrades(data) {
+      const tbody = document.getElementById('trades');
+      const list = (data.trades || []).slice(-20).reverse();
+      tbody.innerHTML = list.map(t =>
+        `<tr><td>${t.trade_id}</td><td>${t.side}</td><td>${t.price}</td><td>${t.qty}</td><td>${t.taker_id}</td><td>${t.maker_id}</td></tr>`
+      ).join('') || '<tr><td colspan="6">—</td></tr>';
+    }
+
+    async function refresh() {
+      try {
+        const [book, spreadRes, midRes, tradesRes, ordersRes, positionRes] = await Promise.all([
+          api('/api/book'),
+          api('/api/spread'),
+          api('/api/mid'),
+          api('/api/trades'),
+          api('/api/orders?open=1'),
+          api('/api/position')
+        ]);
+        renderBook(book);
+        document.getElementById('spread').textContent = spreadRes.spread != null ? spreadRes.spread : '—';
+        document.getElementById('mid').textContent = midRes.mid != null ? midRes.mid : '—';
+        renderPosition(positionRes);
+        renderOpenOrders(ordersRes);
+        renderTrades(tradesRes);
+      } catch (e) {
+        document.getElementById('bids').innerHTML = '<tr><td colspan="2">Error: ' + e.message + '</td></tr>';
+      }
+    }
+
+    document.getElementById('refresh').addEventListener('click', refresh);
+    document.getElementById('orderForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const side = document.getElementById('side').value;
+      const type = document.getElementById('type').value;
+      const price = parseInt(document.getElementById('price').value, 10) || 0;
+      const qty = parseInt(document.getElementById('qty').value, 10);
+      const msg = document.getElementById('orderMsg');
+      try {
+        const r = await post('/api/order', { side, type, price, qty });
+        if (r.accepted) {
+          msg.textContent = `Order ${r.order_id} — remaining: ${r.remaining_qty}${r.fills.length ? ', fills: ' + r.fills.length : ''}`;
+          msg.className = 'msg ok';
+        } else {
+          msg.textContent = 'Rejected: ' + (r.reject_reason || 'unknown');
+          msg.className = 'msg err';
+        }
+        refresh();
+      } catch (err) {
+        msg.textContent = 'Error: ' + err.message;
+        msg.className = 'msg err';
+      }
+    });
+    document.getElementById('cancelForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = parseInt(document.getElementById('cancelId').value, 10);
+      const msg = document.getElementById('cancelMsg');
+      try {
+        const r = await post('/api/cancel', { id });
+        msg.textContent = r.ok ? 'Cancelled ' + id : 'Order not found';
+        msg.className = 'msg ' + (r.ok ? 'ok' : 'err');
+        refresh();
+      } catch (err) {
+        msg.textContent = 'Error: ' + err.message;
+        msg.className = 'msg err';
+      }
+    });
+
+    refresh();
+    setInterval(refresh, 3000);
+  </script>
+</body>
+</html>
